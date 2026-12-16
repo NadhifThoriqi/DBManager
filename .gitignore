@@ -18,4 +18,5 @@ back-end/back-and_DBManager.zip
 .git
 .vscode
 Makefile
-analisis_keamanan.md
+*.md
+!README.md
