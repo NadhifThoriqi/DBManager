@@ -114,7 +114,7 @@ app.mount("/assets", StaticFiles(directory=BASE_DIR / "frontend/assets"), name="
 
 @app.get("/health")
 def health_check() -> dict[str, str]:
-    return {"status": "ok", "version": "1.0.0"}
+    return {"status": "ok", "version": "1.0.3"}
 
 
 app.include_router(backend_run)

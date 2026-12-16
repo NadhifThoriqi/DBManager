@@ -20,3 +20,5 @@ back-end/back-and_DBManager.zip
 Makefile
 *.md
 !README.md
+*.txt
+!requirements.txt
