@@ -4,33 +4,33 @@ Konsol admin berbasis web untuk mengelola database **SQLite**, **MySQL**, dan **
 
 ## Fitur
 
-- **Autentikasi berbasis cookie**: login dengan kredensial server database (user, password, host, port, tipe DB). Sesi disimpan sebagai JWT di cookie `HttpOnly`.
+- **Autentikasi berbasis cookie terenkripsi**: login dengan kredensial server database (user, password, host, port, tipe DB). Sesi disimpan sebagai JWT di cookie `HttpOnly` dengan password database yang terenkripsi (`Fernet`).
+- **Rate Limiting**: perlindungan otomatis terhadap brute-force login dan penyalahgunaan API menggunakan `slowapi`.
 - **Manajemen database**: buat, lihat daftar, dan hapus database untuk SQLite, MySQL, dan PostgreSQL. Database sistem (`mysql`, `information_schema`, `postgres`, `template0/1`, dll.) dilindungi dari penghapusan.
 - **Operasi tabel**:
   - lihat daftar tabel, struktur kolom (termasuk primary key dan foreign key), dan isi data
   - buat tabel baru dengan definisi kolom dan indeks (`primary`, `unique`, `index`, `fulltext`, `spatial`)
-  - tambah kolom (`ALTER TABLE`)
-  - insert, update, dan hapus baris
+  - tambah kolom (`ALTER TABLE`) dengan validasi identifier dan whitelist tipe SQL
+  - insert, update, dan hapus baris dengan filter terstruktur (`where`)
   - kosongkan tabel (`DELETE` / `TRUNCATE`) dan hapus tabel (`DROP`)
-- **Designer**: diagram relasi antar tabel (kartu tabel dan garis foreign key) yang bisa di-drag, di-pan, dan di-zoom, termasuk pinch-to-zoom di layar sentuh. Posisi kartu diingat per database.
+- **Designer**: diagram relasi antar tabel (kartu tabel dan garis foreign key) yang bisa di-drag, di-pan, dan di-zoom, termasuk pinch-to-zoom di layar sentuh. Posisi kartu diingat per database di `localStorage`.
 - **Konversi tipe otomatis**: nilai dari JSON (misalnya string tanggal ISO atau UUID) dikonversi sesuai tipe kolom sebelum dikirim ke database, sehingga driver yang ketat seperti `asyncpg` tidak menolaknya.
 - **Dokumentasi API interaktif** bawaan FastAPI di `/docs` dan `/redoc`.
 
 ## Struktur Proyek
 
-```
+```text
 DBManager/
-├── main.py                  # Entry point FastAPI (CORS, static files, router)
+├── main.py                  # Entry point FastAPI (CORS, rate limiter, static files, router)
 ├── requirements.txt
 ├── .env.example             # Contoh konfigurasi environment
 ├── sql/                     # File database SQLite (dibuat otomatis)
 ├── backend/
-│   ├── __init__.py          # Menggabungkan semua router backend
-│   └── app/
-│       ├── core/            # Enum bersama (jenis indeks)
-│       ├── routers/         # Endpoint: auth, pydatabase, pytable
-│       ├── schemas/         # Model request/response (Pydantic)
-│       └── services/        # Logika bisnis: auth, pydatabase, pytable
+│   ├── router.py            # Menggabungkan semua router backend
+│   ├── api/v1/              # Endpoint: auth, pydatabase, pytable
+│   ├── core/                # Enum (jenis indeks) & konfigurasi limiter
+│   ├── schemas/             # Model request/response (Pydantic)
+│   └── services/            # Logika bisnis: auth, pydatabase, pytable
 └── frontend/
     ├── __init__.py          # Router yang menyajikan index.html
     ├── index.html
@@ -45,21 +45,21 @@ DBManager/
             └── views/       # auth, dashboard, databases, tables, designer
 ```
 
-Pemisahan tanggung jawab di backend: **router** hanya berisi definisi endpoint, **schemas** berisi validasi input, dan seluruh logika ada di **services**.
+Pemisahan tanggung jawab di backend: **api/v1** hanya berisi definisi endpoint, **schemas** berisi validasi input, dan seluruh logika bisnis ada di **services**.
 
 ## Prasyarat
 
-- Python 3.11 atau lebih baru (`StrEnum` dipakai di kode)
-- Salah satu server database (opsional untuk SQLite): MySQL/MariaDB atau PostgreSQL
+- **Python**: `3.11+` (diuji dan berjalan stabil pada **Python 3.12.3**)
+- **Server Database** *(opsional untuk SQLite)*: MySQL / MariaDB atau PostgreSQL
 
 ## Instalasi
 
 ```bash
 # 1. Buat dan aktifkan virtual environment
-python -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 
-# 2. Install dependensi
+# 2. Install dependensi utama
 pip install -r requirements.txt
 
 # 3. Install driver database sesuai kebutuhan (pilih yang dipakai saja)
@@ -68,27 +68,27 @@ pip install asyncmy              # MySQL / MariaDB
 pip install asyncpg              # PostgreSQL
 ```
 
-> **Catatan:** kode memakai `from dotenv import load_dotenv`, yang berasal dari paket **`python-dotenv`**. Jika muncul `ImportError` atau `load_dotenv` tidak ditemukan, jalankan `pip install python-dotenv` dan ganti baris `dotenv` di `requirements.txt` menjadi `python-dotenv`.
-
 ## Konfigurasi
 
-Salin `.env.example` menjadi `.env`, lalu isi `SECRET_KEY` dengan string acak yang panjang:
+Salin `.env.example` menjadi `.env`, lalu sesuaikan variabel environment-nya:
 
 ```bash
 cp .env.example .env
 ```
 
 ```env
-SECRET_KEY="isi_dengan_string_acak_yang_panjang"
+SECRET_KEY="ganti_dengan_64_karakter_hex_acak_yang_kuat"
+ALLOWED_ORIGINS="http://localhost:2606,http://127.0.0.1:2606"
+HTTPS_ONLY="false"
 ```
 
-Membuat kunci acak:
+Membuat `SECRET_KEY` acak (minimal 32 karakter):
 
 ```bash
-python -c "import secrets; print(secrets.token_urlsafe(48))"
+python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-Aplikasi akan berhenti dengan `RuntimeError` saat startup jika `SECRET_KEY` tidak ditemukan.
+Aplikasi akan berhenti dengan `RuntimeError` saat startup jika `SECRET_KEY` tidak ditemukan atau kurang dari 32 karakter.
 
 ## Menjalankan
 
@@ -96,19 +96,19 @@ Aplikasi akan berhenti dengan `RuntimeError` saat startup jika `SECRET_KEY` tida
 python main.py
 ```
 
-Server berjalan di `http://127.0.0.1:2606` dengan auto-reload. Cara lain:
+Atau jalankan langsung melalui Uvicorn CLI (disarankan untuk produksi / `systemd`):
 
 ```bash
-uvicorn main:app --host 0.0.0.0 --port 2606 --reload
+uvicorn main:app --host 0.0.0.0 --port 2606 --workers 4 --root-path /thorix
 ```
 
 | Alamat | Fungsi |
-|---|---|
+| :--- | :--- |
 | `http://127.0.0.1:2606/` | Antarmuka web |
 | `http://127.0.0.1:2606/docs` | Swagger UI |
 | `http://127.0.0.1:2606/health` | Health check |
 
-Aplikasi dikonfigurasi dengan `root_path="/thorix"` agar sinkron dengan reverse proxy Nginx pada path `/thorix/`. Aset frontend pada `index.html` juga dimuat lewat prefix tersebut. Jika Anda menjalankannya tanpa Nginx atau memakai path lain, sesuaikan `root_path` di `main.py` dan tautan aset di `frontend/index.html`.
+Server dikonfigurasi dengan `--root-path /thorix` agar sinkron dengan reverse proxy Nginx pada path `/thorix/`. Aset frontend pada `frontend/index.html` juga dimuat lewat prefix tersebut. Jika dijalankan tanpa reverse proxy atau menggunakan path lain, sesuaikan parameter `root_path` pada `uvicorn` dan tautan aset di `frontend/index.html`.
 
 ## Cara Pakai
 
@@ -123,19 +123,19 @@ Jika API berjalan di alamat lain, ubah lewat tombol **Server** di topbar. Nilain
 
 ## Ringkasan API
 
-Semua endpoint selain `/auth/signin` membutuhkan cookie `access_token`.
+Semua endpoint selain `/auth/signin` dan `/health` membutuhkan cookie `access_token`.
 
 **Auth**
 
 | Method | Endpoint | Fungsi |
-|---|---|---|
+| :--- | :--- | :--- |
 | POST | `/auth/signin` | Login dan set cookie sesi |
 | POST | `/auth/logout` | Hapus cookie sesi |
 
 **Database**
 
 | Method | Endpoint | Fungsi |
-|---|---|---|
+| :--- | :--- | :--- |
 | POST | `/database/create/{sqlite\|mysql\|postgresql}` | Buat database |
 | GET | `/database/show/{sqlite\|mysql\|postgresql}` | Daftar database |
 | DELETE | `/database/delete/{sqlite\|mysql\|postgresql}` | Hapus database |
@@ -143,47 +143,44 @@ Semua endpoint selain `/auth/signin` membutuhkan cookie `access_token`.
 **Tabel** (body selalu memuat `db_name`)
 
 | Method | Endpoint | Fungsi |
-|---|---|---|
+| :--- | :--- | :--- |
 | POST | `/table/list` | Daftar tabel |
 | POST | `/table/structure` | Struktur kolom |
 | POST | `/table/content` | Isi tabel (`limit` 1–1000) |
 | POST | `/table/create` | Buat tabel |
 | POST | `/table/column/add` | Tambah kolom |
 | POST | `/table/insert` | Insert satu baris |
-| PUT | `/table/update` | Update baris dengan kondisi `WHERE` |
-| DELETE | `/table/row` | Hapus baris dengan kondisi `WHERE` |
+| PUT | `/table/update` | Update baris dengan filter `where` |
+| DELETE | `/table/row` | Hapus baris dengan filter `where` |
 | DELETE | `/table/clear` | Kosongkan tabel |
 | DELETE | `/table/drop` | Hapus tabel permanen |
 
-Contoh update dengan placeholder berparameter:
+Contoh request update baris:
 
 ```json
 {
   "db_name": "toko_db",
   "table_name": "produk",
   "update_values": { "stok": 50, "harga": 11000000.0 },
-  "condition_str": "id = :target_id",
-  "condition_params": { "target_id": 1 }
+  "where": { "id": 1 }
 }
 ```
 
 ## Catatan Keamanan
 
-Proyek ini adalah alat admin. Baca poin berikut sebelum memakainya di luar mesin lokal:
+Proyek ini adalah alat administrasi database. Perhatikan poin berikut sebelum men-deploy ke server publik:
 
-- **Password database ikut tersimpan di JWT** (klaim `pw`). JWT hanya ditandatangani, tidak dienkripsi, sehingga isinya bisa dibaca siapa pun yang memegang cookie. Pertimbangkan menyimpan kredensial di sisi server (session store) atau mengenkripsinya.
-- **Cookie** diatur `secure=False`. Ubah ke `True` di `services/auth.py` saat dilayani lewat HTTPS.
-- **CORS** saat ini `allow_origins=["*"]` dengan `allow_credentials=True`. Batasi ke origin yang dipercaya untuk produksi.
-- **`condition_str`** pada update dan delete berupa fragmen SQL mentah dari klien. Nilainya diparameterisasi, tetapi string kondisinya sendiri tidak. Jangan buka aplikasi ini ke pengguna yang tidak dipercaya.
-- **`add_new_column`** menyusun `ALTER TABLE` dari nama kolom dan tipe yang dikirim klien tanpa validasi identifier di layanan.
-- Endpoint **clear**, **drop**, dan **delete database** bersifat permanen dan tidak bisa dibatalkan.
+- **HTTPS**: Set `HTTPS_ONLY="true"` di `.env` saat berjalan di balik HTTPS agar cookie `access_token` hanya dikirim lewat koneksi terenkripsi.
+- **CORS**: Pastikan `ALLOWED_ORIGINS` di `.env` hanya berisi domain/origin frontend yang tepercaya.
+- **Multi-Worker Rate Limiting**: Secara default `slowapi` menyimpan hitungan di memori per proses worker. Untuk pembatasan yang konsisten di seluruh worker pada produksi, hubungkan ke Redis melalui `storage_uri`.
+- **Operasi Destruktif**: Endpoint `clear`, `drop`, dan `delete` database bersifat permanen dan tidak dapat dibatalkan.
 
 ## Teknologi
 
-- **Backend:** FastAPI, Uvicorn, SQLAlchemy async, SQLModel, Pydantic, PyJWT, Jinja2
+- **Backend:** Python 3.12.3, FastAPI, Uvicorn, SQLAlchemy async, SQLModel, Pydantic, PyJWT, Cryptography (Fernet), SlowAPI, Jinja2
 - **Driver:** aiosqlite, asyncmy, asyncpg
-- **Frontend:** JavaScript ES Modules, CSS murni
+- **Frontend:** Vanilla JavaScript (ES Modules), CSS murni
 
 ## Lisensi
 
-Belum ditentukan. Tambahkan berkas `LICENSE` sesuai kebutuhan.
+MIT License

@@ -1,13 +1,15 @@
 fastapi
 uvicorn
 pydantic
-dotenv
-PyJwt
+python-dotenv
+PyJWT
 types-PyJWT
+cryptography
 jinja2
-
+slowapi
 sqlmodel
-# Database drivers (pilih sesuai kebutuhan, jangan install semua kecuali diperlukan)
-# asyncmy # MySQL driver
-# asyncpg # PostgreSQL driver
-# aiosqlite # SQLite driver
+
+# Pilih sesuai kebutuhan:
+# asyncmy
+# asyncpg
+# aiosqlite

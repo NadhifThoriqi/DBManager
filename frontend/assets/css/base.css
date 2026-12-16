@@ -4,8 +4,6 @@
    agar mudah dikustomisasi tanpa menyentuh file lain.
    ========================================================================= */
 
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
-
 :root {
   /* ---- Palette : "Deep Harbor" — biru-kehitaman + cyan sinyal-data ---- */
   --bg-0: #0a0e14;         /* base canvas */

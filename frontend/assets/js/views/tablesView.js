@@ -1,30 +1,3 @@
-/**
- * views/tablesView.js — Halaman "Table Operations"
- * -----------------------------------------------------------------------
- * Mencakup seluruh endpoint grup Table Operations pada openapi.json:
- *   POST   /table/list          -> daftar tabel
- *   POST   /table/structure     -> tab "Struktur"
- *   POST   /table/content       -> tab "Data"
- *   POST   /table/create        -> modal "Buat tabel"
- *   POST   /table/column/add    -> tab "Tambah Kolom"
- *   POST   /table/insert        -> tab "Insert Row"
- *   PUT    /table/update        -> modal "Edit baris" (dari tab Data)
- *   DELETE /table/row           -> konfirmasi hapus baris (dari tab Data)
- *   DELETE /table/clear         -> tab "Danger Zone"
- *   DELETE /table/drop          -> tab "Danger Zone"
- *
- * Operasi tabel bekerja di atas koneksi engine yang sedang login
- * (state.session.db) — hanya `db_name` (nama database spesifik pada
- * engine tsb.) dan `table_name` yang perlu dipilih di halaman ini.
- *
- * File ini cukup panjang karena satu halaman menaungi banyak aksi CRUD.
- * Struktur dibagi jadi 4 bagian yang ditandai komentar besar:
- *   1) BOOTSTRAP  — render kerangka halaman, pilih database
- *   2) TABLE LIST  — memuat & memilih tabel
- *   3) WORKSPACE TABS — Data / Struktur / Insert / Tambah Kolom / Danger
- *   4) MODALS — buat tabel, edit baris, hapus baris
- */
-
 import { showDatabases } from '../api/database.js';
 import * as TableAPI from '../api/table.js';
 import { state, setState } from '../state.js';
@@ -40,7 +13,6 @@ import {
   safeId,
 } from '../ui/helpers.js';
 
-/** Konteks lokal halaman ini — direset setiap kali view dirender ulang. */
 const ctx = {
   root: null,
   navigate: null,
@@ -48,15 +20,11 @@ const ctx = {
   dbName: '',
   tables: [],
   activeTable: null,
-  structure: [], // TableStructureResponse.columns
-  content: null, // TableContentResponse
+  structure: [],
+  content: null,
   limit: 25,
-  activeTab: 'data', // data | structure | insert | addcolumn | danger
+  activeTab: 'data',
 };
-
-/* =========================================================================
-   1) BOOTSTRAP
-   ========================================================================= */
 
 export async function renderTablesView(root, navigate) {
   ctx.root = root;
@@ -133,10 +101,6 @@ export async function renderTablesView(root, navigate) {
 
   if (ctx.dbName) loadDatabase(ctx.dbName);
 }
-
-/* =========================================================================
-   2) TABLE LIST
-   ========================================================================= */
 
 async function loadDatabase(dbName) {
   if (!dbName) {
@@ -236,10 +200,6 @@ async function selectTable(tableName) {
   }
 }
 
-/* =========================================================================
-   3) WORKSPACE TABS
-   ========================================================================= */
-
 const TABS = [
   { id: 'data', label: 'Data', icon: 'eye' },
   { id: 'structure', label: 'Struktur', icon: 'columns' },
@@ -290,12 +250,10 @@ function renderTabContent() {
   renderers[ctx.activeTab](container);
 }
 
-/* ---- Tab: Data (browse rows, edit/delete per baris) -------------------- */
-
 function primaryKeyColumns() {
   const pk = ctx.structure.filter((c) => {
-    const flags = ['primary_key', 'pk', 'is_primary', 'primaryKey'];
-    return flags.some((f) => c[f] === true || c[f] === 1);
+    const val = c.primary_key ?? c.pk ?? c.is_primary ?? c.primaryKey;
+    return val === true || val === 1 || String(val).toUpperCase() === 'Y';
   });
   if (pk.length) return pk.map((c) => c.name).filter(Boolean);
   const idCol = ctx.structure.find((c) => (c.name || '').toLowerCase() === 'id');
@@ -332,7 +290,6 @@ function renderDataTab(container) {
   });
 
   const holder = container.querySelector('#data-grid-holder');
-
   if (!rows.length) {
     holder.innerHTML = `
       <div class="empty-state">
@@ -386,8 +343,6 @@ function renderDataTab(container) {
   });
 }
 
-/* ---- Tab: Struktur ------------------------------------------------------ */
-
 function renderStructureTab(container) {
   if (!ctx.structure.length) {
     container.innerHTML = `
@@ -398,7 +353,12 @@ function renderStructureTab(container) {
       </div>`;
     return;
   }
-  const keys = Array.from(ctx.structure.reduce((set, c) => { Object.keys(c).forEach((k) => set.add(k)); return set; }, new Set()));
+  const keys = Array.from(
+    ctx.structure.reduce((set, c) => {
+      Object.keys(c).forEach((k) => set.add(k));
+      return set;
+    }, new Set())
+  );
 
   container.innerHTML = `
     <div class="table-scroll">
@@ -412,8 +372,7 @@ function renderStructureTab(container) {
               (col) =>
                 `<tr>${keys
                   .map((k) => {
-                    const v = col[k];
-                    const { text, isNull } = formatCellValue(v);
+                    const { text, isNull } = formatCellValue(col[k]);
                     return `<td class="${isNull ? 'cell-null' : ''}">${escapeHtml(text)}</td>`;
                   })
                   .join('')}</tr>`
@@ -424,8 +383,6 @@ function renderStructureTab(container) {
     </div>
   `;
 }
-
-/* ---- Tab: Insert Row ----------------------------------------------------- */
 
 function renderInsertTab(container) {
   if (!ctx.structure.length) {
@@ -475,9 +432,8 @@ function renderInsertTab(container) {
       const input = container.querySelector('#' + safeId('ins', name));
       if (kind === 'checkbox') {
         data[name] = input.checked;
-      } else {
-        const raw = input.value;
-        if (raw !== '') data[name] = coerceValueBySqlType(raw, col.type || '');
+      } else if (input.value !== '') {
+        data[name] = coerceValueBySqlType(input.value, col.type || '');
       }
     });
 
@@ -485,16 +441,13 @@ function renderInsertTab(container) {
     try {
       const res = await TableAPI.insertRow(ctx.dbName, ctx.activeTable, data);
       toastSuccess(res?.message || 'Baris berhasil ditambahkan.');
-      const form = container.querySelector('#insert-form');
-      form.reset();
+      container.querySelector('#insert-form').reset();
       ctx.content = await TableAPI.getTableContent(ctx.dbName, ctx.activeTable, ctx.limit);
     } catch (err) {
       errorBox.innerHTML = `<div class="form-error mt-8">${icon('alert', { size: 14 })}${escapeHtml(err.message)}</div>`;
     }
   });
 }
-
-/* ---- Tab: Tambah Kolom ---------------------------------------------------- */
 
 function renderAddColumnTab(container) {
   container.innerHTML = `
@@ -531,8 +484,6 @@ function renderAddColumnTab(container) {
     }
   });
 }
-
-/* ---- Tab: Danger Zone (clear / drop table) --------------------------------- */
 
 function renderDangerTab(container) {
   container.innerHTML = `
@@ -599,18 +550,12 @@ function renderDangerTab(container) {
   });
 }
 
-/* =========================================================================
-   4) MODALS
-   ========================================================================= */
-
-/** Modal: buat tabel baru dengan definisi kolom dinamis. */
 function openCreateTableModal() {
   let rowCount = 0;
   const makeColumnRow = (name = '', type = '', index = '') => {
     rowCount += 1;
-    const id = rowCount;
     return `
-      <div class="key-value-row" data-col-row="${id}">
+      <div class="key-value-row" data-col-row="${rowCount}">
         <input type="text" placeholder="nama_kolom" value="${escapeHtml(name)}" data-col-name>
         <input type="text" placeholder="tipe SQL, mis. VARCHAR(100)" value="${escapeHtml(type)}" data-col-type>
         <select data-col-index>
@@ -677,33 +622,28 @@ function openCreateTableModal() {
   });
 }
 
-/** Membangun condition_str + condition_params dari sebuah baris data,
- *  memakai kolom primary key jika terdeteksi, atau seluruh kolom jika tidak. */
-function buildConditionFromRow(row) {
+function buildWhereFromRow(row) {
   const pkCols = primaryKeyColumns();
   const cols = pkCols.length ? pkCols : Object.keys(row);
-  const conditionParams = {};
-  const parts = cols.map((c, i) => {
-    const paramName = `p${i}_${c}`.replace(/[^a-zA-Z0-9_]/g, '_');
-    conditionParams[paramName] = row[c];
-    return `${c} = :${paramName}`;
+  const where = {};
+  cols.forEach((c) => {
+    where[c] = row[c];
   });
-  return { conditionStr: parts.join(' AND '), conditionParams, usedAllColumns: !pkCols.length };
+  return { where, usedAllColumns: !pkCols.length };
 }
 
-/** Modal: edit baris (PUT /table/update). */
 function openEditRowModal(row) {
-  const { conditionStr, conditionParams, usedAllColumns } = buildConditionFromRow(row);
+  const { where, usedAllColumns } = buildWhereFromRow(row);
   const columns = ctx.structure.length ? ctx.structure : Object.keys(row).map((name) => ({ name, type: '' }));
 
   openModal({
-    title: `Edit baris`,
+    title: 'Edit baris',
     subtitle: `Tabel: ${ctx.activeTable}`,
     wide: true,
     bodyHtml: `
       ${
         usedAllColumns
-          ? `<div class="form-error" style="margin-bottom:14px">${icon('alert', { size: 14 })}Tidak ada kolom primary key terdeteksi — kondisi WHERE memakai semua kolom asli baris ini. Periksa kembali sebelum menyimpan.</div>`
+          ? `<div class="form-error" style="margin-bottom:14px">${icon('alert', { size: 14 })}Tidak ada kolom primary key terdeteksi — filter WHERE memakai semua kolom asli baris ini.</div>`
           : ''
       }
       <form id="edit-row-form">
@@ -732,13 +672,9 @@ function openEditRowModal(row) {
       </form>
       <div class="divider mt-16"></div>
       <div class="field">
-        <label>Kondisi WHERE (bisa diedit)</label>
-        <input type="text" id="edit-condition-str" value="${escapeHtml(conditionStr)}">
-        <span class="hint">Gunakan placeholder <code>:nama</code>, cocokkan dengan parameter di bawah.</span>
-      </div>
-      <div class="field">
-        <label>Parameter kondisi (JSON)</label>
-        <textarea id="edit-condition-params" rows="3">${escapeHtml(JSON.stringify(conditionParams, null, 2))}</textarea>
+        <label>Filter WHERE (JSON kolom: nilai)</label>
+        <textarea id="edit-where-json" rows="3">${escapeHtml(JSON.stringify(where, null, 2))}</textarea>
+        <span class="hint">Contoh: <code>{"id": 1}</code> — dicocokkan dengan kesetaraan kolom di backend.</span>
       </div>
       <div id="edit-row-error"></div>
     `,
@@ -762,22 +698,21 @@ function openEditRowModal(row) {
           }
         });
 
-        const conditionStrVal = modalEl.querySelector('#edit-condition-str').value.trim();
-        let conditionParamsVal;
+        let whereObj;
         try {
-          conditionParamsVal = JSON.parse(modalEl.querySelector('#edit-condition-params').value || '{}');
+          whereObj = JSON.parse(modalEl.querySelector('#edit-where-json').value || '{}');
         } catch {
-          errorBox.innerHTML = `<div class="form-error">${icon('alert', { size: 14 })}Parameter kondisi harus berupa JSON yang valid.</div>`;
+          errorBox.innerHTML = `<div class="form-error">${icon('alert', { size: 14 })}Filter WHERE harus berupa JSON yang valid.</div>`;
           return;
         }
 
-        if (!conditionStrVal) {
-          errorBox.innerHTML = `<div class="form-error">${icon('alert', { size: 14 })}Kondisi WHERE tidak boleh kosong (mencegah update seluruh tabel).</div>`;
+        if (!whereObj || typeof whereObj !== 'object' || Array.isArray(whereObj) || !Object.keys(whereObj).length) {
+          errorBox.innerHTML = `<div class="form-error">${icon('alert', { size: 14 })}Filter WHERE tidak boleh kosong (mencegah update seluruh tabel).</div>`;
           return;
         }
 
         try {
-          const res = await TableAPI.updateRow(ctx.dbName, ctx.activeTable, updateValues, conditionStrVal, conditionParamsVal);
+          const res = await TableAPI.updateRow(ctx.dbName, ctx.activeTable, updateValues, whereObj);
           toastSuccess(res?.message || 'Baris berhasil diperbarui.');
           closeModal();
           ctx.content = await TableAPI.getTableContent(ctx.dbName, ctx.activeTable, ctx.limit);
@@ -790,9 +725,8 @@ function openEditRowModal(row) {
   });
 }
 
-/** Modal konfirmasi: hapus satu baris (DELETE /table/row). */
 async function openDeleteRowModal(row) {
-  const { conditionStr, conditionParams } = buildConditionFromRow(row);
+  const { where } = buildWhereFromRow(row);
   const preview = escapeHtml(JSON.stringify(row));
 
   const ok = await confirmDialog({
@@ -804,7 +738,7 @@ async function openDeleteRowModal(row) {
   if (!ok) return;
 
   try {
-    const res = await TableAPI.deleteRow(ctx.dbName, ctx.activeTable, conditionStr, conditionParams);
+    const res = await TableAPI.deleteRow(ctx.dbName, ctx.activeTable, where);
     toastSuccess(res?.message || 'Baris berhasil dihapus.');
     ctx.content = await TableAPI.getTableContent(ctx.dbName, ctx.activeTable, ctx.limit);
     if (ctx.activeTab === 'data') renderTabContent();

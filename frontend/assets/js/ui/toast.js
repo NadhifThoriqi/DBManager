@@ -1,6 +1,4 @@
-/**
- * ui/toast.js — Notifikasi kecil di pojok kanan bawah
- */
+import { escapeHtml } from './helpers.js';
 
 const ICONS = {
   success:
@@ -28,7 +26,7 @@ export function toast(message, type = 'info', duration = 4200) {
   node.className = `toast toast--${type}`;
   node.innerHTML = `
     ${ICONS[type] || ICONS.info}
-    <div class="toast__msg">${message}</div>
+    <div class="toast__msg">${escapeHtml(message)}</div>
     <button class="toast__close" aria-label="Tutup">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
     </button>
@@ -43,8 +41,5 @@ export function toast(message, type = 'info', duration = 4200) {
 export const toastSuccess = (msg) => toast(msg, 'success');
 export const toastError = (msg) => toast(msg, 'error', 6000);
 export const toastInfo = (msg) => toast(msg, 'info');
-
-/** Menerjemahkan ApiError menjadi toast error otomatis. */
-export function toastApiError(err, fallback = 'Terjadi kesalahan yang tidak diketahui.') {
+export const toastApiError = (err, fallback = 'Terjadi kesalahan yang tidak diketahui.') =>
   toastError(err?.message || fallback);
-}

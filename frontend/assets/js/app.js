@@ -1,14 +1,3 @@
-/**
- * app.js — Entry point aplikasi
- * -----------------------------------------------------------------------
- * Tanggung jawab file ini hanya dua:
- *   1. Menampilkan layar Auth jika belum login, atau App Shell jika sudah.
- *   2. Merender sidebar/topbar App Shell + routing antar view
- *      (dashboard / databases / tables) tanpa reload halaman.
- *
- * Semua logika bisnis per-halaman ada di js/views/*.js.
- */
-
 import { state, setState, isAuthenticated, setSession } from './state.js';
 import { renderAuthView } from './views/authView.js';
 import { renderDashboardView } from './views/dashboardView.js';
@@ -16,10 +5,10 @@ import { renderDatabasesView } from './views/databasesView.js';
 import { renderTablesView } from './views/tablesView.js';
 import { renderDesignerView } from './views/designerView.js';
 import { logOut } from './api/auth.js';
-import { toastSuccess, toastApiError } from './ui/toast.js';
+import { toastSuccess } from './ui/toast.js';
 import { openServerSettingsModal } from './ui/serverSettings.js';
 import { icon } from './ui/icons.js';
-import { engineLabel } from './ui/helpers.js';
+import { engineLabel, escapeHtml } from './ui/helpers.js';
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
@@ -38,11 +27,8 @@ const PAGE_META = {
 const appRoot = document.getElementById('app');
 
 function boot() {
-  if (isAuthenticated()) {
-    renderShell();
-  } else {
-    renderAuthView(appRoot, () => renderShell());
-  }
+  if (isAuthenticated()) renderShell();
+  else renderAuthView(appRoot, () => renderShell());
 }
 
 function navigate(route) {
@@ -51,6 +37,11 @@ function navigate(route) {
 }
 
 function renderShell() {
+  const safeUser = escapeHtml(state.session?.user || '—');
+  const safeHost = escapeHtml(state.session?.host || '-');
+  const safeDb = escapeHtml(state.activeDbName || '');
+  const safeTable = escapeHtml(state.activeTable || '');
+
   appRoot.innerHTML = `
     <div class="shell">
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
@@ -70,11 +61,11 @@ function renderShell() {
           <div class="session-card">
             <div class="session-card__row">
               <span class="session-card__dot"></span>
-              <span class="session-card__user">${state.session?.user || '—'}</span>
+              <span class="session-card__user">${safeUser}</span>
             </div>
             <div class="session-card__row">
               ${icon('server', { size: 13 })}
-              <span>${engineLabel(state.session?.db)} · ${state.session?.host || '-'}</span>
+              <span>${escapeHtml(engineLabel(state.session?.db))} · ${safeHost}</span>
             </div>
           </div>
         </div>
@@ -84,8 +75,8 @@ function renderShell() {
         <button type="button" class="topbar__hamburger" id="sidebar-toggle" aria-label="Buka menu">${icon('menu', { size: 20 })}</button>
         <div class="topbar__crumb">
           <b>${PAGE_META[state.route]?.title || ''}</b>
-          ${state.activeDbName ? `<span class="sep">/</span><span class="trunc mono">${state.activeDbName}</span>` : ''}
-          ${state.activeTable && state.route === 'tables' ? `<span class="sep">/</span><span class="trunc mono">${state.activeTable}</span>` : ''}
+          ${safeDb ? `<span class="sep">/</span><span class="trunc mono">${safeDb}</span>` : ''}
+          ${safeTable && state.route === 'tables' ? `<span class="sep">/</span><span class="trunc mono">${safeTable}</span>` : ''}
         </div>
         <div class="topbar__right">
           <button class="btn btn--sm btn--ghost" id="topbar-settings">${icon('settings', { size: 14 })} Server</button>
@@ -101,7 +92,6 @@ function renderShell() {
 
   const sidebar = appRoot.querySelector('#sidebar');
   const backdrop = appRoot.querySelector('#sidebar-backdrop');
-
   const openDrawer = () => {
     sidebar.classList.add('is-open');
     backdrop.classList.add('is-open');
@@ -113,7 +103,6 @@ function renderShell() {
 
   appRoot.querySelector('#sidebar-toggle').addEventListener('click', openDrawer);
   backdrop.addEventListener('click', closeDrawer);
-
   appRoot.querySelectorAll('[data-route]').forEach((btn) => {
     btn.addEventListener('click', () => {
       closeDrawer();
@@ -133,13 +122,19 @@ function renderShell() {
 async function handleLogout() {
   try {
     await logOut();
-  } catch (err) {
-    // Tetap lanjutkan logout di sisi client meski request gagal (mis. sudah expired)
+  } catch {
+    /* Abaikan error jaringan/expired saat logout */
   }
   setSession(null);
   setState({ route: 'dashboard', activeDbName: null, activeTable: null });
   toastSuccess('Kamu telah keluar.');
   boot();
 }
+
+window.addEventListener('dbmanager:unauthorized', () => {
+  setSession(null);
+  setState({ route: 'dashboard', activeDbName: null, activeTable: null });
+  boot();
+});
 
 boot();
